@@ -9,30 +9,38 @@
       name="gz::sim::systems::Hydrodynamics">
       <link_name>base_link</link_name>
       <water_density>1000</water_density>
-      <xU>-50.0</xU>
-      <yV>-50.0</yV>
-      <zW>-50.0</zW>
-      <kP>-10.0</kP>
-      <mQ>-10.0</mQ>
-      <nR>-10.0</nR>
+      <!-- Linear drag diagonals. zW: lake-fitted (2026-06-24 heave
+           calibration). xU/yV/kP/mQ/nR: strip-theory estimates. -->
+      <xU>-108</xU>
+      <yV>-8</yV>
+      <zW>-52.2</zW>
+      <kP>-13</kP>
+      <mQ>-32</mQ>
+      <nR>-20</nR>
+
+      <!-- Quadratic drag diagonals. zWabsW: lake-fitted with zW
+           (2026-06-24 heave calibration); the rest are zero. -->
+      <xUabsU>0</xUabsU>
+      <yVabsV>0</yVabsV>
+      <zWabsW>-436.7</zWabsW>
+      <kPabsP>0</kPabsP>
+      <mQabsQ>0</mQabsQ>
+      <nRabsR>0</nRabsR>
     </plugin>
 
     <!-- BASE CYLINDER -->
     <link name="base_link">
-      <!-- Rotate the cylinder's local axis horizontal while retaining the model/world NED frame. -->
-      <pose>0 0 0 0 1.5707963 0</pose>
+      <pose>0 0 0 0 0 0</pose>
       <inertial>
-        <pose>0 0 0 0 0 0</pose>
-        <!-- 43.844 kg base + 2.78 kg pitch mass + 4.2 kg roll mass
-             + 2.175 kg oil + 0.001 kg bladder link = 53.0 kg displacement -->
-        <mass>43.844</mass>
+        <pose>0.071 0 0.01 0 0 0</pose>
+        <mass>41.68419355</mass>
         <inertia>
-          <ixx>3.8385834</ixx>
+          <ixx>0.2297</ixx>
           <ixy>0.0</ixy>
           <ixz>0.0</ixz>
-          <iyy>3.8385834</iyy>
+          <iyy>2.5664</iyy>
           <iyz>0.0</iyz>
-          <izz>0.3698335</izz>
+          <izz>2.5477</izz>
         </inertia>
       </inertial>
 
@@ -40,13 +48,14 @@
       <collision name="collision">
         <geometry>
           <box>
-            <size>0.2302173 0.2302173 1.0</size>
+            <size>1.0 0.2302173 0.2302173</size>
           </box>
         </geometry>
       </collision>
 
       <!-- VISUAL: Remains a clean cylinder in the GUI -->
       <visual name="visual">
+        <pose>0 0 0 0 1.5707963 0</pose>
         <geometry>
           <cylinder>
             <radius>0.1298862</radius>
@@ -114,7 +123,7 @@
       <pose>-0.428 0 0.034 0 0 0</pose>
       <inertial>
         <!-- Place the 4.2 kg mass 27 mm below the roll axis. -->
-        <pose>0 0 -0.027 0 0 0</pose>
+        <pose>0 0 0.027 0 0 0</pose>
         <mass>4.2</mass>
         <inertia>
           <ixx>0.0042</ixx>
@@ -127,7 +136,7 @@
       </inertial>
 
       <visual name="ACU_roll_visual">
-        <pose>0 0 -0.027 0 0 0</pose>
+        <pose>0 0 0.027 0 0 0</pose>
         <geometry>
           <sphere>
             <radius>0.05</radius>
@@ -163,15 +172,15 @@
     <link name="bladder_link">
       <pose>0.6 0 0 0 0 0</pose>
       <inertial>
-        <mass>0.001</mass>
+        <mass>1.0</mass>
         <!-- Solid 50 mm sphere: I = 2/5 m r^2 about its centre. -->
         <inertia>
-          <ixx>0.000001</ixx>
+          <ixx>0.001</ixx>
           <ixy>0.0</ixy>
           <ixz>0.0</ixz>
-          <iyy>0.000001</iyy>
+          <iyy>0.001</iyy>
           <iyz>0.0</iyz>
-          <izz>0.000001</izz>
+          <izz>0.001</izz>
         </inertia>
       </inertial>
       <visual name="bladder_visual">
@@ -201,16 +210,205 @@
       <max_inflation_rate>0.0001</max_inflation_rate>
       <min_volume>0.0</min_volume>
       <max_volume>0.0025</max_volume>
-      <neutral_volume>0.0</neutral_volume>
-      <default_volume>0.0</default_volume>
+      <neutral_volume>0.001</neutral_volume>
+      <default_volume>0.001</default_volume>
       <fluid_density>1000</fluid_density>
       <surface>0</surface>
       <namespace>glider_nautilus</namespace>
     </plugin>
 
+    <!-- WINGS -->
+    <link name="LeftWing_link">
+      <pose>-0.7 0.408 0 0 0 0</pose>
+      <inertial>
+        <mass>0.1</mass>
+        <inertia>
+          <ixx>0.0001</ixx>
+          <ixy>0.0</ixy>
+          <ixz>0.0</ixz>
+          <iyy>0.0001</iyy>
+          <iyz>0.0</iyz>
+          <izz>0.0001</izz>
+        </inertia>
+      </inertial>
+      <visual name="LeftWing_visual">
+        <geometry>
+          <mesh>
+            <uri>model://meshes/glider_nautilus/nautilus_glider_wing_l_v04.dae</uri>
+          </mesh>
+        </geometry>
+      </visual>
+    </link>
+
+    <joint name="LeftWing_joint" type="fixed">
+      <pose>0 0 0 0 0 0</pose>
+      <parent>base_link</parent>
+      <child>LeftWing_link</child>
+    </joint>
+
+    <plugin filename="gz-sim-lift-drag-system"
+            name="gz::sim::systems::LiftDrag">
+      <air_density>1000</air_density>
+      <cla>4.13</cla>
+      <cla_stall>-1.1</cla_stall>
+      <cda>0.2</cda>
+      <cda_stall>0.03</cda_stall>
+      <alpha_stall>0.17</alpha_stall>
+      <a0>0</a0>
+      <area>0.0725</area>
+      <upward>0 0 -1</upward>
+      <forward>1 0 0</forward>
+      <link_name>LeftWing_link</link_name>
+      <cp>0 0 0</cp>
+    </plugin>
+
+    <link name="RightWing_link">
+      <pose>-0.7 -0.408 0 0 0 0</pose>
+      <inertial>
+        <mass>0.1</mass>
+        <inertia>
+          <ixx>0.0001</ixx>
+          <ixy>0.0</ixy>
+          <ixz>0.0</ixz>
+          <iyy>0.0001</iyy>
+          <iyz>0.0</iyz>
+          <izz>0.0001</izz>
+        </inertia>
+      </inertial>
+      <visual name="RightWing_visual">
+        <geometry>
+          <mesh>
+            <uri>model://meshes/glider_nautilus/nautilus_glider_wing_r_v04.dae</uri>
+          </mesh>
+        </geometry>
+      </visual>
+    </link>
+
+    <joint name="RightWing_joint" type="fixed">
+      <pose>0 0 0 0 0 0</pose>
+      <parent>base_link</parent>
+      <child>RightWing_link</child>
+    </joint>
+
+    <plugin filename="gz-sim-lift-drag-system"
+            name="gz::sim::systems::LiftDrag">
+      <air_density>1000</air_density>
+      <cla>4.13</cla>
+      <cla_stall>-1.1</cla_stall>
+      <cda>0.2</cda>
+      <cda_stall>0.03</cda_stall>
+      <alpha_stall>0.17</alpha_stall>
+      <a0>0</a0>
+      <area>0.0725</area>
+      <upward>0 0 -1</upward>
+      <forward>1 0 0</forward>
+      <link_name>RightWing_link</link_name>
+      <cp>0 0 0</cp>
+    </plugin>
+
+    <!-- STATIC OIL IN TANK -->
+    <link name="oil_tank_mass_link">
+      <pose>0.225 0 0.036 0 0 0</pose>
+      <inertial>
+        <!-- Residual oil that never leaves the tank: 0.5 L at relative density
+             0.87 = 0.435 kg. This mass remains fixed in the tank. -->
+        <mass>0.435</mass>
+        <!-- Solid 40 mm sphere marker: I = 2/5 m r^2 about its centre. -->
+        <inertia>
+          <ixx>0.0002784</ixx>
+          <ixy>0.0</ixy>
+          <ixz>0.0</ixz>
+          <iyy>0.0002784</iyy>
+          <iyz>0.0</iyz>
+          <izz>0.0002784</izz>
+        </inertia>
+      </inertial>
+      <visual name="oil_tank_mass_visual">
+        <geometry>
+          <sphere>
+            <radius>0.04</radius>
+          </sphere>
+        </geometry>
+        <material>
+          <ambient>0.8 0.5 0.0 1.0</ambient>
+          <diffuse>0.8 0.5 0.0 0.7</diffuse>
+        </material>
+      </visual>
+    </link>
+
+    <joint name="oil_tank_mass_joint" type="fixed">
+      <pose>0 0 0 0 0 0</pose>
+      <parent>base_link</parent>
+      <child>oil_tank_mass_link</child>
+    </joint>
+
+    <!-- LONGITUDINAL TRIM WEIGHTS -->
+    <link name="forward_trim_weight_link">
+      <pose>-0.5 0 0.01 0 0 0</pose>
+      <inertial>
+        <mass>0.1</mass>
+        <inertia>
+          <ixx>0.000064</ixx>
+          <ixy>0.0</ixy>
+          <ixz>0.0</ixz>
+          <iyy>0.000064</iyy>
+          <iyz>0.0</iyz>
+          <izz>0.000064</izz>
+        </inertia>
+      </inertial>
+      <visual name="forward_trim_weight_visual">
+        <geometry>
+          <sphere>
+            <radius>0.04</radius>
+          </sphere>
+        </geometry>
+        <material>
+          <ambient>0.8 0.0 0.8 1.0</ambient>
+          <diffuse>0.8 0.0 0.8 0.7</diffuse>
+        </material>
+      </visual>
+    </link>
+
+    <joint name="forward_trim_weight_joint" type="fixed">
+      <pose>0 0 0 0 0 0</pose>
+      <parent>base_link</parent>
+      <child>forward_trim_weight_link</child>
+    </joint>
+
+    <link name="aft_trim_weight_link">
+      <pose>-0.688229979 0 0.01 0 0 0</pose>
+      <inertial>
+        <mass>1.42580645</mass>
+        <inertia>
+          <ixx>0.000912516</ixx>
+          <ixy>0.0</ixy>
+          <ixz>0.0</ixz>
+          <iyy>0.000912516</iyy>
+          <iyz>0.0</iyz>
+          <izz>0.000912516</izz>
+        </inertia>
+      </inertial>
+      <visual name="aft_trim_weight_visual">
+        <geometry>
+          <sphere>
+            <radius>0.04</radius>
+          </sphere>
+        </geometry>
+        <material>
+          <ambient>0.8 0.0 0.8 1.0</ambient>
+          <diffuse>0.8 0.0 0.8 0.7</diffuse>
+        </material>
+      </visual>
+    </link>
+
+    <joint name="aft_trim_weight_joint" type="fixed">
+      <pose>0 0 0 0 0 0</pose>
+      <parent>base_link</parent>
+      <child>aft_trim_weight_link</child>
+    </joint>
+
     <!-- OIL TRANSFER MASS -->
     <link name="oil_transfer_link">
-      <!-- Position zero of the prismatic joint at the tank endpoint. -->
       <pose>0.225 0 0.036 0 0 0</pose>
       <inertial>
         <!-- 2.5 L at relative density 0.87 gives an oil mass of 2.175 kg. -->
@@ -260,6 +458,8 @@
     <plugin filename="gz-sim-joint-position-controller-system"
             name="gz::sim::systems::JointPositionController">
       <joint_name>oil_transfer_joint</joint_name>
+      <!-- Match the bladder startup fill: 0.001/0.0025 = 40% of travel. -->
+      <initial_position>0.150689615</initial_position>
       <p_gain>100.0</p_gain>
       <i_gain>10.0</i_gain>
       <d_gain>35.0</d_gain>
