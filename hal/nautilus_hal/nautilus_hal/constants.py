@@ -46,6 +46,14 @@ class SimTopics:
     # model_name is substituted at runtime via .format(model_name=...).
     BUOYANCY_VOLUME_STATE = "/model/{model_name}/buoyancy_engine/current_volume"
     BUOYANCY_COMMAND = "/model/{model_name}/buoyancy_engine"
+    # JointPositionController target for the lumped transferable-oil mass
+    # (glider_nautilus model.sdf, oil_transfer_joint). Set via <sub_topic>
+    # in the SDF: Gazebo's default .../oil_transfer_joint/0/cmd_pos is an
+    # illegal ROS 2 name (token starting with a digit). Driven by
+    # bcu_sim_bridge from the echoed bladder volume; carried ROS->gz by the
+    # robot's parameter_bridge (dave_robot_models glider_nautilus
+    # robot_config.py), alongside the buoyancy-engine topics.
+    OIL_TRANSFER_CMD = "/model/{model_name}/joint/oil_transfer_joint/cmd_pos"
     SEA_PRESSURE = "/model/{model_name}/sea_pressure"
     IMU = "/model/{model_name}/imu"
     # Ground-truth model pose, bridged out of Gazebo by

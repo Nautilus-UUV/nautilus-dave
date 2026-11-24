@@ -458,15 +458,28 @@
     <plugin filename="gz-sim-joint-position-controller-system"
             name="gz::sim::systems::JointPositionController">
       <joint_name>oil_transfer_joint</joint_name>
+      <!-- Topic becomes /model/glider_nautilus/joint/oil_transfer_joint/cmd_pos.
+           The default .../oil_transfer_joint/0/cmd_pos is illegal in ROS 2
+           (a name token may not start with a digit), so bcu_sim_bridge
+           could not publish it. -->
+      <sub_topic>joint/oil_transfer_joint/cmd_pos</sub_topic>
       <!-- Match the bladder startup fill: 0.001/0.0025 = 40% of travel. -->
       <initial_position>0.150689615</initial_position>
-      <p_gain>100.0</p_gain>
-      <i_gain>10.0</i_gain>
-      <d_gain>35.0</d_gain>
-      <i_max>50</i_max>
-      <i_min>-50</i_min>
-      <cmd_max>1000</cmd_max>
-      <cmd_min>-1000</cmd_min>
+      <!-- Velocity mode: the oil position is a direct consequence of bladder
+           volume, not a dynamic system, so the joint is driven kinematically
+           (velocity = -error/dt each step) instead of by a PID force. This
+           holds the target exactly against gravity along the tilted axis and
+           vehicle pitch; the old P=100 force loop lagged ~2 cm and wound up
+           into the end stop. PID gains are ignored in this mode. -->
+      <use_velocity_commands>true</use_velocity_commands>
+      <!-- In velocity mode cmd_max/cmd_min cap the joint SPEED (m/s). Keep
+           them well below the joint's <velocity> limit (2.0): without a cap
+           the controller asks for error/dt (e.g. 150 m/s), and in testing the
+           joint then overshot its target into the end stop and stuck there.
+           0.05 m/s is ~20x the real oil speed (16 mL/s ~ 2.4 mm/s), so the
+           bridge's 10 Hz updates are tracked within a few ms. -->
+      <cmd_max>0.05</cmd_max>
+      <cmd_min>-0.05</cmd_min>
     </plugin>
 
     <plugin filename="gz-sim-joint-position-controller-system"
@@ -491,6 +504,25 @@
       <i_min>-50</i_min>
       <cmd_max>1000</cmd_max>
       <cmd_min>-1000</cmd_min>
+    </plugin>
+
+    <!-- STATE OUTPUTS -->
+    <!-- All joints on /world/<world>/model/glider_nautilus/joint_state. -->
+    <plugin
+      filename="gz-sim-joint-state-publisher-system"
+      name="gz::sim::systems::JointStatePublisher">
+    </plugin>
+
+    <!-- Ground-truth pose/twist on /model/glider_nautilus/odometry. Sim-only:
+         consumed by sim_ready_gate, gt_pose_bridge and the recorder, never
+         by the control stack. Same settings as the pre-rewrite model. -->
+    <plugin
+      filename="gz-sim-odometry-publisher-system"
+      name="gz::sim::systems::OdometryPublisher">
+      <odom_frame>map</odom_frame>
+      <robot_base_frame>base_link</robot_base_frame>
+      <dimensions>3</dimensions>
+      <odom_publish_frequency>100</odom_publish_frequency>
     </plugin>
   </model>
 </sdf>

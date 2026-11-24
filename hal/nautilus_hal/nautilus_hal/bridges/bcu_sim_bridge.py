@@ -12,9 +12,16 @@ from ..constants import Conversions, SimDebugTopics, SimTopics
 from ..sim_models.plant_dynamics import (
     PumpDynamics,
     make_tank_pressure_map,
+    oil_transfer_position_m,
     pump_flow_active,
 )
 from .bridge_base import SimBridgeNode, run_bridge
+
+# Travel of oil_transfer_joint in glider_nautilus/model.sdf: the distance
+# from the oil tank (0.225, 0, 0.036) to the bladder (0.6, 0, 0). Gazebo
+# geometry, so it lives here rather than in PlantSpec; it must equal the
+# joint's <upper> limit -- change both together.
+OIL_TRANSFER_STROKE_M = 0.376724037
 
 
 class BCUSimBridge(SimBridgeNode):
@@ -36,6 +43,10 @@ class BCUSimBridge(SimBridgeNode):
         self.declare_parameter("volume_per_rev_m3", plant_def.volume_per_rev_m3)
         self.declare_parameter("bladder_min_m3", plant_def.bladder_min_m3)
         self.declare_parameter("bladder_max_m3", plant_def.bladder_max_m3)
+        # Full mechanical capacity (all transferable oil in the bladder);
+        # scales the oil-mass position, NOT the operating clamps above.
+        self.declare_parameter("bladder_nominal_m3", plant_def.bladder_nominal_m3)
+        self.declare_parameter("oil_transfer_stroke_m", OIL_TRANSFER_STROKE_M)
         self.declare_parameter(
             "tank_pressure_empty_pa", plant_def.tank_pressure_empty_pa
         )
@@ -52,6 +63,8 @@ class BCUSimBridge(SimBridgeNode):
         self.volume_per_rev_m3 = self.get_parameter("volume_per_rev_m3").value
         self.bladder_min_m3 = self.get_parameter("bladder_min_m3").value
         self.bladder_max_m3 = self.get_parameter("bladder_max_m3").value
+        self.bladder_nominal_m3 = self.get_parameter("bladder_nominal_m3").value
+        self.oil_transfer_stroke_m = self.get_parameter("oil_transfer_stroke_m").value
         self.tank_pressure_empty_pa = self.get_parameter("tank_pressure_empty_pa").value
         self.tank_pressure_full_pa = self.get_parameter("tank_pressure_full_pa").value
         # Tank sensor curve, bound once at startup: shape dispatch, the
@@ -75,15 +88,18 @@ class BCUSimBridge(SimBridgeNode):
             slew_rpm_per_s=self.get_parameter("pump_slew_rpm_per_s").value,
             overshoot_frac=self.get_parameter("pump_overshoot_frac").value,
         )
-        # Live bladder fill (m3), refreshed from Gazebo. Until the first echo
-        # arrives we report the empty endpoint by sitting at the operating min.
-        self.latest_volume_m3 = self.bladder_min_m3
-
-        # Seeded from Gazebo's first BUOYANCY_VOLUME_STATE callback (see
-        # sim_bcu_volume_callback). Until then we don't push a volume back
-        # to Gazebo — pushing 0.0 + delta would clobber the SDF-initialized
-        # bladder state on the first RPM tick.
-        self.current_volume = None
+        # Two bladder volumes (m3), deliberately kept apart:
+        # - target_volume_m3: the bridge's own pump integral, sent to the
+        #   BuoyancyEngine as its target. None until Gazebo's first echo
+        #   seeds it -- pushing 0.0 + delta would clobber the SDF's
+        #   <default_volume> on the first RPM tick.
+        # - measured_volume_m3: what Gazebo reports actually being in the
+        #   bladder. ALL telemetry (/bcu/volume, the tank-pressure map) and
+        #   the oil-mass position read this one, so they show the plant,
+        #   not the command. Until the first echo it sits at the operating
+        #   min (empty endpoint).
+        self.target_volume_m3 = None
+        self.measured_volume_m3 = self.bladder_min_m3
 
         # ====================
         # Fault injection (persistent per-run, one drawn severity)
@@ -171,7 +187,6 @@ class BCUSimBridge(SimBridgeNode):
         # ==============
         # Gazebo's buoyancy plugin only exposes bladder *volume*, so the tank
         # pressure sensor is synthesized from the fill state
-        self.latest_volume_ml = 0  # bladder volume (mL), echoed from Gazebo
         publish_rate_hz = self.get_parameter("publish_rate_hz").value
         self.pub_timer = self.create_timer(1.0 / publish_rate_hz, self.publish_at_rate)
         self.bcu_pressure_pub = self.create_bridged_publisher(UUVTopics.BCU_PRESSURE)
@@ -185,6 +200,12 @@ class BCUSimBridge(SimBridgeNode):
 
         self.sim_volume_pub = self.create_publisher(
             Float64, SimTopics.BUOYANCY_COMMAND.format(model_name=self.model_name), 10
+        )
+        # Moves the lumped transferable-oil mass to match the fill, so the
+        # centre of gravity shifts as oil leaves the tank. Plant path, so a
+        # plain (never comms-gated) publisher like sim_volume_pub.
+        self.oil_transfer_pub = self.create_publisher(
+            Float64, SimTopics.OIL_TRANSFER_CMD.format(model_name=self.model_name), 10
         )
 
         self.get_logger().info(f"Nautilus BCU Bridge: Listening on {UUVTopics.BCU_RPM}")
@@ -201,17 +222,14 @@ class BCUSimBridge(SimBridgeNode):
         self._last_valves = int(msg.data)
 
     def sim_bcu_volume_callback(self, msg):
-        # Seed current_volume from Gazebo's first volume report so subsequent
+        # Seed the target from Gazebo's first volume report so subsequent
         # RPM-driven integration starts at the SDF-initialized bladder state.
         # last_time is also reset to now so the first dt after sync doesn't
         # include the time spent waiting for Gazebo's first publish.
-        if self.current_volume is None:
-            self.current_volume = float(msg.data)
+        if self.target_volume_m3 is None:
+            self.target_volume_m3 = float(msg.data)
             self.last_time = self.get_clock().now()
-
-        # Volume (m3) drives the tank-pressure map; mL is the telemetry unit.
-        self.latest_volume_m3 = float(msg.data)
-        self.latest_volume_ml = int(msg.data * Conversions.M3_TO_ML)
+        self.measured_volume_m3 = float(msg.data)
 
     def tank_pressure_pa(self) -> int:
         # Synthesize the internal tank sensor from the bladder fill. The bladder
@@ -220,7 +238,7 @@ class BCUSimBridge(SimBridgeNode):
         # ("linear" legacy oil map / "gaslaw" lake-fitted air-cushion
         # hyperbola), endpoints, and the optional free cushion volume are ROS
         # params, resolved once into self._tank_pressure at startup.
-        return int(self._tank_pressure(self.latest_volume_m3))
+        return int(self._tank_pressure(self.measured_volume_m3))
 
     def _step_plant(self):
         # Advance the plant every timer tick against the held command:
@@ -259,19 +277,29 @@ class BCUSimBridge(SimBridgeNode):
         # synced, the echo reports the APPLIED flow: at a bladder rail the
         # volume clamp freezes the fill, so the pump deadheads — shaft
         # spinning, zero oil moved — and the flow echo must say so.
-        if self.current_volume is not None:
-            prev_volume = self.current_volume
-            self.current_volume = max(
+        if self.target_volume_m3 is not None:
+            prev_volume = self.target_volume_m3
+            self.target_volume_m3 = max(
                 self.bladder_min_m3,
                 min(prev_volume + flow_m3_per_s * dt, self.bladder_max_m3),
             )
+            self.sim_volume_pub.publish(Float64(data=self.target_volume_m3))
 
-            out_msg = Float64()
-            out_msg.data = self.current_volume
-            self.sim_volume_pub.publish(out_msg)
+            # The oil mass follows the MEASURED fill (Gazebo slews the
+            # bladder toward the target), so the CoG shift never runs
+            # ahead of the buoyancy change it accompanies.
+            self.oil_transfer_pub.publish(
+                Float64(
+                    data=oil_transfer_position_m(
+                        self.measured_volume_m3,
+                        self.bladder_nominal_m3,
+                        self.oil_transfer_stroke_m,
+                    )
+                )
+            )
 
             flow_m3_per_s = (
-                (self.current_volume - prev_volume) / dt if dt > 0.0 else 0.0
+                (self.target_volume_m3 - prev_volume) / dt if dt > 0.0 else 0.0
             )
 
         # Mock Flow Rate feedback (m3/s)
@@ -299,7 +327,9 @@ class BCUSimBridge(SimBridgeNode):
                     )
                 )
             )
-        self.bcu_volume_pub.publish(Int32(data=self.latest_volume_ml))
+        self.bcu_volume_pub.publish(
+            Int32(data=round(self.measured_volume_m3 * Conversions.M3_TO_ML))
+        )
         # Steady actuator-feedback heartbeats (echo of the evolving plant).
         self.feedback_rpm_pub.publish(Int16(data=self._last_rpm))
         self.feedback_valves_pub.publish(UInt8(data=self._last_valves))

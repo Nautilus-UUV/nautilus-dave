@@ -122,6 +122,24 @@ def pump_flow_active(rpm: float, valves: int) -> bool:
     return rpm != 0 and bool(valves & BCU_MOTOR_VALVE_MASK)
 
 
+def oil_transfer_position_m(
+    volume_m3: float, capacity_m3: float, stroke_m: float
+) -> float:
+    """Where the lumped transferable-oil mass sits for a given bladder fill.
+
+    The SDF models all transferable oil as ONE mass on a prismatic joint:
+    0 = everything in the tank, ``stroke_m`` = everything in the bladder.
+    Placing it at ``(V / capacity) * stroke`` reproduces the exact centre
+    of gravity of the real split (``V`` in the bladder, the rest in the
+    tank), because the combined centroid of two point masses moves
+    linearly with the mass fraction. Only the small inertia about the
+    centroid is approximated.
+    """
+    if capacity_m3 <= 0.0:
+        raise ValueError(f"capacity_m3 must be > 0, got {capacity_m3}")
+    return clamp(volume_m3 / capacity_m3, 0.0, 1.0) * stroke_m
+
+
 def tank_pressure_linear(
     volume_m3: float,
     bladder_min_m3: float,

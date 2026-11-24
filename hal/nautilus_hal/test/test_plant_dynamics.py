@@ -7,6 +7,8 @@
   linear for a huge cushion, clamps out-of-range volumes.
 - make_tank_pressure_map: matches the direct functions, <= 0 cushion
   means pinned, rejects unknown shapes / bad cushions at bind time.
+- oil_transfer_position_m: endpoints, linearity, clamping, matches the
+  two-mass centre of gravity, rejects a non-positive capacity.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ import pytest
 from nautilus_hal.sim_models.plant_dynamics import (
     PumpDynamics,
     make_tank_pressure_map,
+    oil_transfer_position_m,
     tank_pressure_gaslaw,
     tank_pressure_linear,
 )
@@ -406,3 +409,46 @@ def test_stop_command_never_overshoots_or_undershoots_zero():
     assert min(down) == 0.0  # reaches exactly 0
     assert all(v >= 0.0 for v in down)  # never undershoots below 0
     assert all(a >= b - 1e-9 for a, b in zip(down, down[1:]))  # monotone down
+
+
+# ---------------------------------------------------------------------------
+# oil_transfer_position_m
+# ---------------------------------------------------------------------------
+
+CAPACITY = 0.0025
+STROKE = 0.376724037
+
+
+def test_oil_position_endpoints_and_midpoint():
+    assert oil_transfer_position_m(0.0, CAPACITY, STROKE) == 0.0
+    assert oil_transfer_position_m(CAPACITY, CAPACITY, STROKE) == pytest.approx(STROKE)
+    assert oil_transfer_position_m(CAPACITY / 2, CAPACITY, STROKE) == pytest.approx(
+        STROKE / 2
+    )
+
+
+def test_oil_position_matches_sdf_initial_position():
+    # model.sdf seeds oil_transfer_joint at 40% travel to match its
+    # <default_volume> of 1 L; the bridge must agree on the first tick.
+    assert oil_transfer_position_m(0.001, CAPACITY, STROKE) == pytest.approx(
+        0.150689615
+    )
+
+
+def test_oil_position_reproduces_two_mass_centre_of_gravity():
+    # The lumped mass must sit where the real split's CoG is: V in the
+    # bladder (at STROKE), the rest in the tank (at 0), same density.
+    for v in (0.0, 0.0007, 0.001, 0.002097, 0.00245, CAPACITY):
+        cog = (v * STROKE + (CAPACITY - v) * 0.0) / CAPACITY
+        assert oil_transfer_position_m(v, CAPACITY, STROKE) == pytest.approx(cog)
+
+
+def test_oil_position_clamps_out_of_range_volume():
+    assert oil_transfer_position_m(-1e-4, CAPACITY, STROKE) == 0.0
+    assert oil_transfer_position_m(CAPACITY * 2, CAPACITY, STROKE) == STROKE
+
+
+@pytest.mark.parametrize("capacity", [0.0, -0.0025])
+def test_oil_position_rejects_non_positive_capacity(capacity):
+    with pytest.raises(ValueError):
+        oil_transfer_position_m(0.001, capacity, STROKE)
