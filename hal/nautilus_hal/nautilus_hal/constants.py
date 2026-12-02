@@ -54,6 +54,14 @@ class SimTopics:
     # robot's parameter_bridge (dave_robot_models glider_nautilus
     # robot_config.py), alongside the buoyancy-engine topics.
     OIL_TRANSFER_CMD = "/model/{model_name}/joint/oil_transfer_joint/cmd_pos"
+    # JointPositionController targets for the ACU mass shifters, driven by
+    # acu_sim_bridge (joint frame: pitch m, + = forward; roll rad). Same
+    # <sub_topic> rule and robot_config.py transport as OIL_TRANSFER_CMD.
+    ACU_PITCH_CMD = "/model/{model_name}/joint/ACU_pitch_joint/cmd_pos"
+    ACU_ROLL_CMD = "/model/{model_name}/joint/ACU_roll_joint/cmd_pos"
+    # Gazebo JointStatePublisher output (all joints), bridged gz->ROS as
+    # sensor_msgs/JointState by robot_config.py.
+    JOINT_STATE = "/world/{world_name}/model/{model_name}/joint_state"
     SEA_PRESSURE = "/model/{model_name}/sea_pressure"
     IMU = "/model/{model_name}/imu"
     # Ground-truth model pose, bridged out of Gazebo by

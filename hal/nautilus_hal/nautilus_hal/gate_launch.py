@@ -41,6 +41,7 @@ def physics_probe_launch_argument() -> DeclareLaunchArgument:
 # Node names composed by bridge.launch.py.
 _BRIDGE_NODES = [
     "nautilus_bcu_bridge",
+    "nautilus_acu_bridge",
     "nautilus_external_sensor_bridge",
     "nautilus_imu_bridge",
     "nautilus_anomaly_label_bridge",

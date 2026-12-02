@@ -344,7 +344,8 @@
 
     <!-- LONGITUDINAL TRIM WEIGHTS -->
     <link name="forward_trim_weight_link">
-      <pose>-0.5 0 0.01 0 0 0</pose>
+      <!-- Forward of centre (nose = +x in the model frame). -->
+      <pose>0.5 0 0.01 0 0 0</pose>
       <inertial>
         <mass>0.1</mass>
         <inertia>
@@ -376,7 +377,13 @@
     </joint>
 
     <link name="aft_trim_weight_link">
-      <pose>-0.688229979 0 0.01 0 0 0</pose>
+      <!-- Placed so the vehicle is level at neutral buoyancy (bladder 2.0 L,
+           oil at its 2.0 L position, ACU pitch and roll centred): the CG then
+           sits directly below the centre of buoyancy (x = 0.6 m * 1 kg /
+           54 kg = 11.11 mm). Total mass stays 54.00 kg, so neutral stays at
+           2.0 L. If any mass or position changes, re-solve
+           sum(m_i * x_i) = 0.6 kg.m for this x. -->
+      <pose>-0.987184 0 0.01 0 0 0</pose>
       <inertial>
         <mass>1.42580645</mass>
         <inertia>
@@ -443,7 +450,11 @@
         <!-- Unit vector from tank (0.225, 0, 0.036) to bladder (0.6, 0, 0). -->
         <xyz>0.995423608 0 -0.095560666</xyz>
         <limit>
-          <lower>0.0</lower>
+          <!-- 5 mm below the tank end (0). The joint spawns at 0; a
+               velocity-driven joint that starts exactly ON its limit can stay
+               stuck there in DART (seen after re-trimming: the oil never left
+               the tank). Nothing commands below 0, so the margin is unused. -->
+          <lower>-0.005</lower>
           <upper>0.376724037</upper>
           <effort>1000</effort>
           <velocity>2.0</velocity>
@@ -485,18 +496,34 @@
     <plugin filename="gz-sim-joint-position-controller-system"
             name="gz::sim::systems::JointPositionController">
       <joint_name>ACU_pitch_joint</joint_name>
-      <p_gain>300.0</p_gain>
-      <i_gain>10.0</i_gain>
-      <d_gain>20.0</d_gain>
-      <i_max>100</i_max>
-      <i_min>-100</i_min>
-      <cmd_max>500</cmd_max>
-      <cmd_min>-500</cmd_min>
+      <!-- /model/glider_nautilus/joint/ACU_pitch_joint/cmd_pos (ROS 2 cannot
+           use the default .../0/cmd_pos); driven by acu_sim_bridge. -->
+      <sub_topic>joint/ACU_pitch_joint/cmd_pos</sub_topic>
+      <!-- Force PID on the 2.78 kg mass. Sized against gravity along the
+           axis when the vehicle pitches (2.78 * 9.81 * sin 30deg = 13.6 N):
+           - P 5000 N/m: ~2.7 mm error at 30deg vehicle pitch (1 mm at 10deg)
+             before the integral removes it (P 300 let it sag 3-4.5 cm and
+             pin on the end stops).
+           - D 240 N.s/m: critically damped, 2*sqrt(P*m) = 236.
+           - i_max 30 N: just above the mass's full weight (27.3 N), so the
+             integral can hold any attitude but cannot wind up into a stop.
+           - cmd_max 60 N: holds against full weight with margin while
+             capping the force of a jump (front<->back flip ~0.4 s). -->
+      <p_gain>5000.0</p_gain>
+      <i_gain>500.0</i_gain>
+      <d_gain>240.0</d_gain>
+      <i_max>30</i_max>
+      <i_min>-30</i_min>
+      <cmd_max>60</cmd_max>
+      <cmd_min>-60</cmd_min>
     </plugin>
 
     <plugin filename="gz-sim-joint-position-controller-system"
             name="gz::sim::systems::JointPositionController">
       <joint_name>ACU_roll_joint</joint_name>
+      <!-- /model/glider_nautilus/joint/ACU_roll_joint/cmd_pos; driven by
+           acu_sim_bridge. -->
+      <sub_topic>joint/ACU_roll_joint/cmd_pos</sub_topic>
       <p_gain>200.0</p_gain>
       <i_gain>5.0</i_gain>
       <d_gain>2.0</d_gain>

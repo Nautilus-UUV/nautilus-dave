@@ -34,6 +34,7 @@ def _default_scenario_path() -> str:
 def _wire_bridges(context, *_args, **_kwargs):
     # Loaded inside OpaqueFunction so LaunchConfiguration is resolvable.
     from py_pkg.scenarios.compile import (
+        params_for_acu_bridge,
         params_for_anomaly_label,
         params_for_bcu_bridge,
         params_for_external_sensor_bridge,
@@ -52,6 +53,13 @@ def _wire_bridges(context, *_args, **_kwargs):
             name="nautilus_bcu_bridge",
             output="screen",
             parameters=[params_for_bcu_bridge(rig, parent_seed)],
+        ),
+        Node(
+            package="nautilus_hal",
+            executable="acu_sim_bridge",
+            name="nautilus_acu_bridge",
+            output="screen",
+            parameters=[params_for_acu_bridge(rig)],
         ),
         Node(
             package="nautilus_hal",
@@ -146,6 +154,9 @@ def _maybe_record(context, *_args, **_kwargs):
         (SimDebugTopics.BCU_PUMP_FAULT, "std_msgs/msg/Float32"),
         _registry_entry(UUVTopics.ACU_PITCH),
         _registry_entry(UUVTopics.ACU_ROLL),
+        # Actual ACU joint positions (acu_sim_bridge), next to the commands.
+        _registry_entry(UUVTopics.ACU_FEEDBACK_OFFSET),
+        _registry_entry(UUVTopics.ACU_FEEDBACK_ANGLE),
         _registry_entry(UUVTopics.POSITION_TARGET),
         _registry_entry(UUVTopics.POSITION_ESTIMATION),
         (gt_odom_topic, "nav_msgs/msg/Odometry"),
